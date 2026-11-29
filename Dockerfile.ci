@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1.7
-# The same image as Dockerfile, built for CI. Two differences, both for speed:
+# The same image as Dockerfile, built for CI. Differences, all for speed:
 #   - BuildKit cache mounts keep the npm store and the Go caches between runs;
-#   - only amd64 is built (the CI workflow pins the platform).
+#   - the web and Go stages run on the build machine's own platform and the Go binary is
+#     cross-compiled for the target, so arm64 costs no emulation.
 # The version strings still go in through -ldflags: Go's build cache keeps object files per
 # package, so a new commit only redoes the final link, not the compile.
-FROM node:22.22.0-alpine AS web
+FROM --platform=$BUILDPLATFORM node:22.22.0-alpine AS web
 ARG NPM_REGISTRY=https://registry.npmjs.org
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
@@ -14,8 +15,10 @@ COPY web ./
 # vite writes to ../internal/webui/dist
 RUN mkdir -p /src/internal/webui && npm run build
 
-FROM golang:1.27.3-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS build
 ARG GOPROXY=https://proxy.golang.org,direct
+# BuildKit sets these for every target platform; they are declared to be usable in RUN.
+ARG TARGETOS TARGETARCH BUILDARCH
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY go.mod go.sum VERSION ./
@@ -29,9 +32,12 @@ ARG VERSION=
 ARG COMMIT=unknown
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -ldflags "-s -w -X main.version=${VERSION:-$(cat VERSION)} -X main.commit=${COMMIT}" \
       -o /out/trackferry ./cmd/trackferry && mkdir -p /out/run
-RUN /out/trackferry version
+# The binary can only be run here when it was built for this machine; the other platform is
+# proven on the NAS it is meant for.
+RUN if [ "${TARGETARCH}" = "${BUILDARCH}" ]; then /out/trackferry version; fi
 
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
