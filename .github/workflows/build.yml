@@ -2,8 +2,8 @@ name: build
 
 # Builds the image from this repository and publishes it to GitHub's own registry.
 # The NAS pulls ghcr.io/workroom2008/trackferry:latest, so a push here is a release.
-# A release builds once and publishes only latest — one tag for everyone to pull. Branch
-# pushes don't build — that made two runs of the same commit every release, for nothing.
+# A release builds once and publishes only latest - one tag for everyone to pull. Branch
+# pushes don't build - that made two runs of the same commit every release, for nothing.
 #
 # main is a mirror of upstream and is never built: what this repository adds lives on the
 # feature branches, and those are what a tag points at.
@@ -47,9 +47,9 @@ jobs:
         with:
           context: .
           file: Dockerfile.ci
-          # Only what the NAS runs: the frontend and Go stages cannot share layers across
-          # architectures, so a second platform nearly doubles the build for nothing.
-          platforms: linux/amd64
+          # Both the amd64 machines and the ARM64 NAS (Z2 Pro is RK3568). The Go stage
+          # cross-compiles, so the second platform needs no emulation.
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
